@@ -47,7 +47,7 @@ export default function Results({ report, listName, onRestart }) {
         </div>
         <div className="flex gap-2 print:hidden">
           <button className={btn} onClick={onRestart}>Start over</button>
-          <button className={btnMain} onClick={exportPdf}>Save as PDF</button>
+          {!import.meta.env.VITE_PREVIEW && <button className={btnMain} onClick={exportPdf}>Save as PDF</button>}
         </div>
       </div>
 

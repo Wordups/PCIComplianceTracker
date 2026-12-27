@@ -62,7 +62,10 @@ export default function App() {
     <div className="min-h-screen bg-[#0b0e14] p-4 font-sans text-[#e7e9ee] antialiased md:p-8 print:bg-white print:p-0 print:text-black">
       <main className="mx-auto flex max-w-4xl flex-col gap-6">
         <header className="flex flex-col gap-3">
-          <h1 className="text-xl font-semibold sm:text-2xl">Compliance Handshake</h1>
+          <div>
+            <h1 className="text-xl font-semibold sm:text-2xl">High Five</h1>
+            <p className="text-sm text-[#8b93a7] print:text-gray-600">Do your documents meet the requirement?</p>
+          </div>
           <Steps step={step} />
         </header>
 

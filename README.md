@@ -1,4 +1,4 @@
-# Compliance Handshake (built on the PCI Compliance Tracker)
+# High Five (built on the PCI Compliance Tracker)
 
 Checks a company's own policies and reports against a checklist, and shows a
 quote from the documents behind every pass. No evidence, no pass.
