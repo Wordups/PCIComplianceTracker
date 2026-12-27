@@ -5,6 +5,8 @@ import { createApp } from '../server/app.js';
 import { PCI_CHECKLIST } from '../shared/checklist.js';
 import { extractRequirements, findSteeringText, splitSections } from '../shared/text.js';
 import { applyEvidenceRule, findQuote } from '../shared/verify.js';
+import { SOC_CHECKLIST } from '../shared/soc.js';
+import { TESTS, score } from '../sample/tests.js';
 import { SAMPLE_RESULTS } from '../sample/results.js';
 
 const read = (n) => readFileSync(new URL(`../sample/${n}`, import.meta.url), 'utf8');
@@ -109,4 +111,12 @@ test('unsupported and empty files get a clear message', async () => {
       assert.equal(res.status, 400); assert.match((await res.json()).error, want);
     }
   });
+});
+
+test('every accuracy test has one expected answer per item, and scoring counts false passes', () => {
+  const lists = { pci: PCI_CHECKLIST, soc: SOC_CHECKLIST };
+  for (const t of TESTS) assert.deepEqual(Object.keys(t.expected).sort(), lists[t.checklist].map((c) => c.id).sort());
+  const all = SOC_CHECKLIST.map((c) => ({ ...c, verdict: 'satisfied' }));
+  assert.deepEqual([score(all, TESTS[0].expected).correct, score(all, TESTS[0].expected).falsePasses], [7, 8]);
+  assert.equal(score(all, TESTS[1].expected).falsePasses, 15);
 });

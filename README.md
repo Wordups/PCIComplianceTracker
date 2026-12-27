@@ -3,7 +3,7 @@
 Checks a company's own policies and reports against a checklist, and shows a
 quote from the documents behind every pass. No evidence, no pass.
 
-1. **Choose** the PCI DSS readiness checklist (38 control themes) or upload your own requirement list.
+1. **Choose** the PCI DSS readiness checklist (38 control themes), the SOC playbook checklist (15 items), or upload your own requirement list.
 2. **Upload** policies, procedures and reports (PDF, DOCX, TXT, MD).
 3. **Dashboard** shows what is satisfied, partial or insufficient evidence, what to fix first, and coverage by requirement.
 4. **Save as PDF** from any results screen.

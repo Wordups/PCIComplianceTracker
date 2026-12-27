@@ -1,7 +1,13 @@
 import { useState } from 'react';
-import { readRequirements, runScan } from '../api';
-import { PCI_CHECKLIST } from '../../shared/checklist.js';
+import { CHECKLISTS, readRequirements, runScan, runTest } from '../api';
+import { TESTS } from '../../sample/tests.js';
 import { FilePicker } from './ui';
+
+const NAMES = { pci: 'PCI DSS readiness', soc: 'SOC playbook', own: 'Your own requirements' };
+const NOTES = {
+  pci: 'common control themes across the 12 requirements. It is a readiness check, not the full standard.',
+  soc: 'common expectations for a SOC playbook: coverage, severity, escalation, evidence, testing and more.',
+};
 
 export default function NewScan({ health, onDone }) {
   const [code, setCode] = useState('');
@@ -10,25 +16,29 @@ export default function NewScan({ health, onDone }) {
   const [files, setFiles] = useState([]);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [progress, setProgress] = useState('');
   const own = mode === 'own';
   const ready = Boolean(health?.scanReady);
   const locked = Boolean(health?.needsCode && !code);
   const listOk = !own || (items.length > 0 && items.every((i) => i.text.trim()));
 
   const attempt = async (label, fn) => {
-    setBusy(label); setError('');
+    setBusy(label); setError(''); setProgress('');
     try { await fn(); } catch (e) { setError(e.message); } finally { setBusy(''); }
   };
+  const step = (n, total) => setProgress(`${n} of ${total} items checked`);
   const scan = () => attempt('scan', async () => {
-    const report = await runScan(files, own ? items : null, code);
-    onDone({ ...report, listName: own ? 'Your own requirements' : 'PCI DSS readiness' });
+    const report = await runScan(files, mode, items, code, step);
+    onDone({ ...report, listName: NAMES[mode] });
   });
+  const test = (t) => attempt(t.id, async () => onDone({ ...(await runTest(t, step)), listName: `Accuracy test: ${t.name}` }));
 
   return (
     <>
       <div className="top"><h2>New scan</h2></div>
+      {health === undefined && <p className="note">Connecting...</p>}
       {health !== undefined && !ready && (
-        <p className="note">{health ? 'This server has no AI key yet, so scans are off.' : 'This is a preview without a scan server, so uploads are off.'} You can still open the sample from Overview.</p>
+        <p className="note">{health?.local ? 'Scanning needs Claude, and this view can\'t reach it. Open this page on claude.ai while signed in.' : health ? 'This server has no AI key yet, so scans are off.' : 'The scan server is not running, so uploads are off.'} You can still open the sample from Overview.</p>
       )}
       {error && <p role="alert" className="note bad">{error}</p>}
       {health?.needsCode && (
@@ -39,10 +49,9 @@ export default function NewScan({ health, onDone }) {
       <section className="panel flex flex-col gap-3">
         <h3>1. What are you checking against?</h3>
         <div className="flex flex-wrap gap-2">
-          <button className="btn" aria-pressed={!own} onClick={() => setMode('pci')}>PCI DSS readiness</button>
-          <button className="btn" aria-pressed={own} onClick={() => setMode('own')}>Your own requirements</button>
+          {Object.entries(NAMES).map(([id, label]) => <button key={id} className="btn" aria-pressed={mode === id} onClick={() => setMode(id)}>{label}</button>)}
         </div>
-        {!own && <p className="muted">{PCI_CHECKLIST.length} common control themes across the 12 requirements. It is a readiness check, not the full standard.</p>}
+        {!own && <p className="muted">{CHECKLISTS[mode].length} {NOTES[mode]}</p>}
         {own && (
           <>
             <FilePicker label={busy === 'read' ? 'Reading the list...' : 'Upload the list you were sent'} disabled={!health || locked || Boolean(busy)}
@@ -63,7 +72,7 @@ export default function NewScan({ health, onDone }) {
       </section>
       <section className="panel flex flex-col gap-3">
         <h3>2. Upload your documents</h3>
-        <p className="muted">Policies, procedures and past reports. The scan server does not save files. The text goes to the AI provider for the scan.</p>
+        <p className="muted">Policies, procedures and past reports. {health?.local ? 'High Five does not save files. The text goes to Claude through your account. Use made-up or cleaned documents only.' : 'The scan server does not save files. The text goes to the AI provider for the scan.'}</p>
         <FilePicker multiple label="Choose files or drop them here" disabled={!ready || Boolean(busy)} onFiles={(f) => setFiles([...files, ...f].slice(0, 10))} />
         {files.length > 0 && (
           <ul className="rows">
@@ -79,6 +88,21 @@ export default function NewScan({ health, onDone }) {
       <button className="btn-main self-start" disabled={!ready || locked || !files.length || !listOk || Boolean(busy)} onClick={scan}>
         {busy === 'scan' ? 'Scanning, this can take a few minutes...' : 'Scan documents'}
       </button>
+      {busy === 'scan' && progress && <p role="status" className="muted">{progress}</p>}
+      {health?.local && (
+        <section className="panel flex flex-col gap-3">
+          <h3>Accuracy tests</h3>
+          <p className="muted">Built-in documents with known answers. Each test runs a real scan, then scores it.</p>
+          <ul className="rows">
+            {TESTS.map((t) => (
+              <li key={t.id} className="flex flex-wrap items-center justify-between gap-3">
+                <div className="min-w-0 flex-1 basis-52"><strong>{t.name}</strong><p className="muted">{busy === t.id ? (progress || 'Scanning...') : t.note}</p></div>
+                <button className="btn" disabled={!ready || Boolean(busy)} onClick={() => test(t)}>{busy === t.id ? 'Running...' : 'Run test'}</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </>
   );
 }

@@ -3,14 +3,16 @@ import multer from 'multer';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { PCI_CHECKLIST } from '../shared/checklist.js';
+import { SOC_CHECKLIST } from '../shared/soc.js';
 import { extractRequirements, findSteeringText } from '../shared/text.js';
-import { parseFiles, UserError } from './parse.js';
+import { parseFiles, UserError } from '../shared/parse.js';
 import { scan } from './scan.js';
 
 const digest = (s) => createHash('sha256').update(String(s ?? '')).digest();
 
 function readChecklist(body) {
   if (body.checklist === 'pci') return PCI_CHECKLIST;
+  if (body.checklist === 'soc') return SOC_CHECKLIST;
   let items;
   try { items = JSON.parse(body.items); } catch { throw new UserError('The requirement list could not be read.'); }
   if (!Array.isArray(items) || !items.length) throw new UserError('Add at least one requirement.');

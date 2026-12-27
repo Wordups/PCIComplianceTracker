@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { score } from '../sample/tests.js';
 import { VERDICT } from '../shared/verify.js';
 import { getHealth, sampleScan } from './api';
 import NewScan from './components/NewScan';
@@ -17,6 +18,44 @@ function Notes({ report }) {
       )}
     </>
   );
+}
+
+function Score({ report }) {
+  const s = score(report.results, report.test.expected);
+  return (
+    <section className="panel flex flex-col gap-3">
+      <h3>{s.falsePasses ? 'Failed' : 'Passed'} the zero wrong "satisfied" bar</h3>
+      <p>{s.correct} of {s.total} match the answer key. Wrong "satisfied" results: {s.falsePasses}.</p>
+      {s.misses.length > 0 && (
+        <ul className="rows">
+          {s.misses.map((m) => (
+            <li key={m.id}><strong>{m.id} {m.title}</strong><p className="muted">Expected {META[m.expected].label.toLowerCase()}, got {META[m.got].label.toLowerCase()}.</p></li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function asText(report) {
+  const s = report.test && score(report.results, report.test.expected);
+  return [
+    `High Five: ${report.listName}`, `Documents: ${report.documents.join(', ')}`, `Scanned: ${report.scannedAt}`,
+    ...(s ? [`Score: ${s.correct} of ${s.total} match, ${s.falsePasses} wrong satisfied`] : []), '',
+    ...report.results.map((r) => [
+      `${r.id} ${r.title}: ${META[r.verdict].label}${report.test && report.test.expected[r.id] !== r.verdict ? ` (expected ${META[report.test.expected[r.id]].label})` : ''}`,
+      `  ${r.reason}`, ...r.citations.map((c) => `  "${c.quote}" (${c.document}, ${c.location})`), ...(r.followUp ? [`  To fix: ${r.followUp}`] : []),
+    ].join('\n')),
+  ].join('\n');
+}
+
+function CopyButton({ report }) {
+  const [label, setLabel] = useState('Copy results');
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(asText(report)); setLabel('Copied'); } catch { setLabel('Copy was blocked'); }
+    setTimeout(() => setLabel('Copy results'), 2500);
+  };
+  return <button className="btn" onClick={copy}>{label}</button>;
 }
 
 function Metrics({ results, onPick }) {
@@ -73,7 +112,7 @@ export default function App() {
       <h3>No scan yet</h3>
       <p>Pick a checklist or upload a requirement list, add your documents, and the gaps show up here.</p>
       <div className="flex flex-wrap gap-2">
-        <button className="btn-main" onClick={() => go('scan')}>Start a scan</button>
+        <button className="btn-main" onClick={() => go('scan')}>Start a scan or test</button>
         <button className="btn" onClick={() => open({ ...sampleScan(), listName: 'PCI DSS readiness' })}>Open the sample</button>
       </div>
     </section>
@@ -105,6 +144,7 @@ export default function App() {
               </div>
               {report && (
                 <div className="flex flex-wrap gap-2">
+                  <CopyButton report={report} />
                   {!import.meta.env.VITE_PREVIEW && <button className="btn" onClick={() => window.print()}>Save as PDF</button>}
                   <button className="btn-main" onClick={() => go('scan')}>New scan</button>
                 </div>
@@ -115,6 +155,7 @@ export default function App() {
 
           {view === 'overview' && report && (
             <>
+              {report.test && <Score report={report} />}
               <Metrics results={results} onPick={pick} />
               <div className="split">
                 <section className="panel">

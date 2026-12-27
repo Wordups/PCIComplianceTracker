@@ -1,6 +1,4 @@
-import { extractText, getDocumentProxy } from 'unpdf';
-import mammoth from 'mammoth';
-import { splitSections } from '../shared/text.js';
+import { splitSections } from './text.js';
 
 export class UserError extends Error {}
 const MAX_PAGES = 400;
@@ -8,24 +6,29 @@ const MAX_PAGES = 400;
 const decode = (s) => s.replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<')
   .replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
 
+// Runs on the server and in the browser. buffer is a Buffer or Uint8Array.
+// The readers load on demand so the page stays small until a file is chosen.
 export async function parseFile({ originalname, buffer }) {
   const name = originalname;
   const ext = name.toLowerCase().split('.').pop();
   let sections;
   try {
     if (ext === 'pdf') {
+      const { extractText, getDocumentProxy } = await import('unpdf');
       const pdf = await getDocumentProxy(new Uint8Array(buffer));
       if (pdf.numPages > MAX_PAGES) throw new UserError(`${name} has more than ${MAX_PAGES} pages.`);
       const { text } = await extractText(pdf, { mergePages: false });
       sections = text.map((t, i) => ({ label: `Page ${i + 1}`, text: t.trim() })).filter((s) => s.text);
     } else if (ext === 'docx') {
-      const { value } = await mammoth.convertToHtml({ buffer }, { convertImage: mammoth.images.imgElement(async () => ({ src: '' })) });
+      const mammoth = (await import('mammoth')).default;
+      const arrayBuffer = buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength);
+      const { value } = await mammoth.convertToHtml({ buffer, arrayBuffer }, { convertImage: mammoth.images.imgElement(async () => ({ src: '' })) });
       const md = value
         .replace(/<h[1-6][^>]*>(.*?)<\/h[1-6]>/gs, (_, h) => `\n# ${decode(h).replace(/\s+/g, ' ')}\n`)
         .replace(/<li[^>]*>/g, '\n- ').replace(/<\/(p|li|tr)>|<br\s*\/?>/g, '\n').replace(/<\/t[dh]>/g, ' ');
       sections = splitSections(decode(md));
     } else if (ext === 'txt' || ext === 'md') {
-      sections = splitSections(buffer.toString('utf8'));
+      sections = splitSections(new TextDecoder().decode(buffer));
     } else throw new UserError(`${name} is not supported. Use PDF, DOCX, TXT or MD.`);
   } catch (e) {
     if (e instanceof UserError) throw e;
