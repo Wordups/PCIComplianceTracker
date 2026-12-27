@@ -1,0 +1,7 @@
+Vendor Security Requirements (sample)
+
+1. Do you require multi-factor authentication for all administrative access?
+2. Vendor must notify the customer of a confirmed security incident within 72 hours.
+3. Are backups encrypted and tested at least once a year?
+4. Vendor shall complete a penetration test at least once a year.
+5. Describe how access is removed when an employee leaves.

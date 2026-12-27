@@ -1,32 +1,51 @@
-# PCI Compliance Tracker
+# Compliance Handshake (built on the PCI Compliance Tracker)
 
-A dark-theme control and evidence tracker for PCI DSS v4.0.1: 38 controls
-across the standard's 12 requirements, evidence status, ownership, and
-remediation aging — dashboard, coverage-by-requirement, and a filterable
-control list with a detail view per control.
+Checks a company's own policies and reports against a checklist, and shows a
+quote from the documents behind every pass. No evidence, no pass.
 
-**Live demo:** https://wordups.github.io/PCIComplianceTracker/
+1. **Choose** the PCI DSS readiness checklist (38 control themes) or upload your own requirement list.
+2. **Upload** policies, procedures and reports (PDF, DOCX, TXT, MD).
+3. **Results** come back as satisfied, partial or insufficient evidence, with the source and what to fix.
+4. **Save as PDF** from the results screen.
 
-Seeded with realistic demo data (mixed implemented/partial/gap/not-assessed
-statuses, some overdue remediation) — not a real company's actual
-compliance posture. Control descriptions are original paraphrasing of
-common control themes; the 12 requirement titles are PCI DSS v4.0.1's
-public structure, used the way every real GRC tool references them.
+The live demo on `main` is still the original tracker. This version is on the `compliance-scan` branch.
 
-## Development
+## Run it
+
+Needs Node 22.
 
 ```
-npm install
-npm run dev      # local dev server
-npm run build    # production build to dist/
+npm ci
+npm run build
+ANTHROPIC_API_KEY=... npm start     # http://127.0.0.1:8787
 ```
 
-## Files
+Without a key, everything works except the scan itself. The sample result needs no key.
 
-- `src/data/requirements.js` — the 12 requirements, 38 controls, and demo
-  evidence/status/remediation data. This is the file to replace with a
-  real data source (API call, CSV import) to make it live.
-- `src/App.jsx` — dashboard, coverage-by-requirement bars, filterable
-  control list, and the control detail panel.
-- Deployed to GitHub Pages via `.github/workflows/deploy.yml` on every
-  push to `main`.
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| `ANTHROPIC_API_KEY` | none | Turns scanning on |
+| `SCAN_MODEL` | `claude-sonnet-5-6` | Model used for the scan |
+| `ACCESS_CODE` | none | Shared code. Required before the server will listen beyond this machine |
+| `HOST`, `PORT` | `127.0.0.1`, `8787` | Where it listens |
+
+For development, run `npm start` and `npm run dev` side by side. `npm test` runs the tests.
+
+## How a result is decided
+
+- The AI must copy a passage word for word. `shared/verify.js` then looks for that passage in the uploaded files. If it isn't there, the item becomes insufficient evidence.
+- If any part of the scan fails, no report is produced, so an outage can't look like a gap.
+- Text that seems to be steering the scan is flagged for a person to read.
+
+A real quote can still be misread, so a person needs to review every result.
+
+## Data handling
+
+- Files are held in memory during the request and are not written to disk or logged.
+- Document text is sent to the AI provider. Check its retention and training terms before using real documents.
+- There are no user accounts, rate limits or HTTPS here yet. Do not use it with client documents until those exist.
+
+## Not a certification
+
+The checklist paraphrases common PCI DSS themes. It is not the full standard, and
+the report is not an audit opinion. Harborline Clinics is a made-up company.

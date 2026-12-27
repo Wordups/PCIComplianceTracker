@@ -1,263 +1,152 @@
-import { useMemo, useState } from 'react';
-import { REQUIREMENTS, ALL_CONTROLS, STATUS } from './data/requirements';
+import { useEffect, useState } from 'react';
+import { getHealth, readRequirements, runScan, sampleScan } from './api';
+import { PCI_CHECKLIST } from '../shared/checklist.js';
+import Results from './components/Results';
+import { btn, btnMain, card, cx, field } from './components/ui';
 
-const STATUS_META = {
-  [STATUS.IMPLEMENTED]: { label: 'Implemented', dot: 'bg-[#22c55e]', chip: 'border-[#1c4a2c] bg-[#0f2118] text-[#4ade80]' },
-  [STATUS.PARTIAL]: { label: 'Partial', dot: 'bg-[#f5c542]', chip: 'border-[#4a3f1c] bg-[#211c0f] text-[#f5c542]' },
-  [STATUS.GAP]: { label: 'Gap', dot: 'bg-[#f0555a]', chip: 'border-[#4a2226] bg-[#21100f] text-[#f87171]' },
-  [STATUS.NOT_ASSESSED]: { label: 'Not assessed', dot: 'bg-[#6b7280]', chip: 'border-[#2a2f3a] bg-[#161a24] text-[#9ca3af]' },
-};
+const STEPS = ['Choose', 'Upload', 'Results'];
 
-const cx = (...a) => a.filter(Boolean).join(' ');
-
-function fmtDate(ts) {
-  if (!ts) return '—';
-  return new Date(ts).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
-}
-
-function daysUntil(ts) {
-  if (!ts) return null;
-  return Math.round((ts - Date.now()) / 86400000);
-}
-
-function StatusPill({ status }) {
-  const meta = STATUS_META[status];
+function Steps({ step }) {
   return (
-    <span className={cx('inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium shrink-0', meta.chip)}>
-      <span className={cx('h-1.5 w-1.5 rounded-full', meta.dot)} />
-      {meta.label}
-    </span>
+    <ol className="flex gap-4 text-xs print:hidden">
+      {STEPS.map((s, i) => (
+        <li key={s} aria-current={i === step ? 'step' : undefined} className={i === step ? 'font-semibold text-[#5eead4]' : 'text-[#8b93a7]'}>
+          {i + 1}. {s}
+        </li>
+      ))}
+    </ol>
   );
 }
 
-function StatTile({ label, value, sub, tone }) {
+function FilePicker({ label, multiple, onFiles, disabled }) {
+  const [over, setOver] = useState(false);
+  const take = (list) => { if (!disabled && list.length) onFiles(multiple ? [...list] : [list[0]]); };
   return (
-    <div className="rounded-lg border border-[#1e2330] bg-[#0e1119] px-4 py-3">
-      <p className="text-[11px] uppercase tracking-wide text-[#5b6478]">{label}</p>
-      <p className={cx('mt-1 font-mono text-2xl font-semibold', tone || 'text-[#e7e9ee]')}>{value}</p>
-      {sub && <p className="mt-0.5 text-[11px] text-[#5b6478]">{sub}</p>}
-    </div>
-  );
-}
-
-function RequirementBar({ req }) {
-  const total = req.controls.length;
-  const implemented = req.controls.filter((c) => c.status === STATUS.IMPLEMENTED).length;
-  const pct = Math.round((implemented / total) * 100);
-  return (
-    <div className="flex items-center gap-3">
-      <span className="w-8 shrink-0 font-mono text-xs text-[#5b6478]">{req.id}</span>
-      <span className="w-64 shrink-0 truncate text-xs text-[#c4c9d4]">{req.title}</span>
-      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#1a1e28]">
-        <div
-          className={cx('h-full rounded-full', pct === 100 ? 'bg-[#22c55e]' : pct >= 60 ? 'bg-[#f5c542]' : 'bg-[#f0555a]')}
-          style={{ width: `${pct}%` }}
-        />
-      </div>
-      <span className="w-10 shrink-0 text-right font-mono text-xs text-[#8b93a7]">{pct}%</span>
-    </div>
-  );
-}
-
-function Dashboard({ onJumpToStatus }) {
-  const metrics = useMemo(() => {
-    const total = ALL_CONTROLS.length;
-    const byStatus = Object.fromEntries(Object.values(STATUS).map((s) => [s, 0]));
-    let overdue = 0;
-    let upcoming = 0;
-    for (const c of ALL_CONTROLS) {
-      byStatus[c.status]++;
-      if (c.remediationDue) {
-        const d = daysUntil(c.remediationDue);
-        if (d < 0) overdue++;
-        else if (d <= 14) upcoming++;
-      }
-    }
-    const coverage = Math.round((byStatus[STATUS.IMPLEMENTED] / total) * 100);
-    return { total, byStatus, overdue, upcoming, coverage };
-  }, []);
-
-  const overdueList = ALL_CONTROLS.filter((c) => c.remediationDue && daysUntil(c.remediationDue) < 0)
-    .sort((a, b) => a.remediationDue - b.remediationDue);
-
-  return (
-    <div className="flex flex-col gap-6">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <StatTile label="Overall coverage" value={`${metrics.coverage}%`} sub={`${metrics.byStatus[STATUS.IMPLEMENTED]} of ${metrics.total} controls`} />
-        <StatTile label="Gaps" value={metrics.byStatus[STATUS.GAP]} tone="text-[#f87171]" sub="need remediation" />
-        <StatTile label="Overdue" value={metrics.overdue} tone={metrics.overdue ? 'text-[#f87171]' : undefined} sub="past remediation date" />
-        <StatTile label="Due in 14 days" value={metrics.upcoming} tone="text-[#f5c542]" sub="upcoming reassessment" />
-      </div>
-
-      <div className="rounded-xl border border-[#1e2330] bg-[#11141c] p-4">
-        <h2 className="mb-3 text-xs font-semibold uppercase tracking-wide text-[#8b93a7]">Coverage by requirement</h2>
-        <div className="flex flex-col gap-2.5">
-          {REQUIREMENTS.map((r) => (
-            <RequirementBar key={r.id} req={r} />
-          ))}
-        </div>
-      </div>
-
-      <div className="rounded-xl border border-[#1e2330] bg-[#11141c] p-4">
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-[#8b93a7]">Overdue remediation</h2>
-          <button onClick={() => onJumpToStatus(STATUS.GAP)} className="text-[11px] text-[#5eead4] hover:underline">
-            view all gaps →
-          </button>
-        </div>
-        {overdueList.length === 0 ? (
-          <p className="py-4 text-center text-sm text-[#5b6478]">Nothing overdue.</p>
-        ) : (
-          <ul className="flex flex-col gap-2">
-            {overdueList.map((c) => (
-              <li key={c.ref} className="flex items-center gap-3 rounded-lg border border-[#4a2226] bg-[#1a1113] px-3 py-2">
-                <span className="font-mono text-xs text-[#f87171]">{c.ref}</span>
-                <span className="flex-1 truncate text-xs text-[#c4c9d4]">{c.title}</span>
-                <span className="font-mono text-[11px] text-[#f0555a]">{Math.abs(daysUntil(c.remediationDue))}d overdue</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function ControlDetail({ control, onClose }) {
-  const d = control.remediationDue ? daysUntil(control.remediationDue) : null;
-  return (
-    <div className="fixed inset-0 z-20 flex items-start justify-end bg-black/40 p-4" onClick={onClose}>
-      <div
-        className="max-h-full w-full max-w-md overflow-y-auto rounded-xl border border-[#232733] bg-[#11141c] p-5"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-3 flex items-start justify-between gap-3">
-          <div>
-            <p className="font-mono text-xs text-[#5eead4]">Requirement {control.requirementId} · {control.ref}</p>
-            <h3 className="mt-1 text-base font-semibold text-[#e7e9ee]">{control.title}</h3>
-          </div>
-          <button onClick={onClose} className="text-[#5b6478] hover:text-[#e7e9ee]">✕</button>
-        </div>
-        <StatusPill status={control.status} />
-        <p className="mt-3 text-sm text-[#c4c9d4]">{control.desc}</p>
-
-        <div className="mt-4 grid grid-cols-2 gap-3 font-mono text-xs">
-          <div>
-            <p className="text-[#5b6478]">Owner</p>
-            <p className="text-[#c4c9d4]">{control.owner}</p>
-          </div>
-          <div>
-            <p className="text-[#5b6478]">Last assessed</p>
-            <p className="text-[#c4c9d4]">{fmtDate(control.lastAssessed)}</p>
-          </div>
-        </div>
-
-        <div className="mt-4 rounded-lg border border-[#1e2330] bg-[#0e1119] p-3">
-          <p className="text-[11px] uppercase tracking-wide text-[#5b6478]">Evidence</p>
-          <p className="mt-1 text-xs text-[#c4c9d4]">{control.evidence}</p>
-        </div>
-
-        {control.remediationPlan && (
-          <div className={cx('mt-3 rounded-lg border p-3', d < 0 ? 'border-[#4a2226] bg-[#1a1113]' : 'border-[#4a3f1c] bg-[#1a160e]')}>
-            <p className="text-[11px] uppercase tracking-wide text-[#5b6478]">
-              Remediation {d < 0 ? `— ${Math.abs(d)}d overdue` : `— due in ${d}d`}
-            </p>
-            <p className="mt-1 text-xs text-[#c4c9d4]">{control.remediationPlan}</p>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
-
-function ControlList({ statusFilter, setStatusFilter }) {
-  const [selected, setSelected] = useState(null);
-  const filtered = statusFilter === 'all' ? ALL_CONTROLS : ALL_CONTROLS.filter((c) => c.status === statusFilter);
-
-  return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap gap-2">
-        {['all', ...Object.values(STATUS)].map((s) => (
-          <button
-            key={s}
-            onClick={() => setStatusFilter(s)}
-            className={cx(
-              'rounded-md border px-3 py-1.5 text-xs font-medium transition-colors',
-              statusFilter === s
-                ? 'border-[#5eead4] bg-[#0f2120] text-[#5eead4]'
-                : 'border-[#232733] bg-[#161a24] text-[#c4c9d4] hover:bg-[#1c2130]'
-            )}
-          >
-            {s === 'all' ? 'All' : STATUS_META[s].label}
-          </button>
-        ))}
-      </div>
-
-      <div className="rounded-xl border border-[#1e2330] bg-[#11141c]">
-        <ul className="divide-y divide-[#1e2330]">
-          {filtered.map((c) => (
-            <li
-              key={c.ref}
-              onClick={() => setSelected(c)}
-              className="flex cursor-pointer items-center gap-3 px-4 py-3 hover:bg-[#161a24]"
-            >
-              <span className="w-12 shrink-0 font-mono text-xs text-[#5b6478]">{c.ref}</span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm text-[#e7e9ee]">{c.title}</p>
-                <p className="truncate text-[11px] text-[#5b6478]">Req {c.requirementId} · {c.requirementTitle}</p>
-              </div>
-              <span className="hidden shrink-0 font-mono text-[11px] text-[#5b6478] sm:block">{c.owner}</span>
-              <StatusPill status={c.status} />
-            </li>
-          ))}
-        </ul>
-      </div>
-
-      {selected && <ControlDetail control={selected} onClose={() => setSelected(null)} />}
-    </div>
+    <label
+      onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer.files); }}
+      className={cx('block rounded-xl border border-dashed p-6 text-center text-sm focus-within:border-[#5eead4]',
+        disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:border-[#5eead4]', over ? 'border-[#5eead4]' : 'border-[#3a4152]')}
+    >
+      <span className="font-medium text-[#e7e9ee]">{label}</span>
+      <span className="mt-1 block text-xs text-[#8b93a7]">PDF, Word (.docx), TXT or MD. Up to 10 MB each.</span>
+      <input type="file" className="sr-only" multiple={multiple} disabled={disabled} accept=".pdf,.docx,.txt,.md"
+        onChange={(e) => { take(e.target.files); e.target.value = ''; }} />
+    </label>
   );
 }
 
 export default function App() {
-  const [view, setView] = useState('dashboard');
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [health, setHealth] = useState(undefined);
+  const [code, setCode] = useState('');
+  const [step, setStep] = useState(0);
+  const [items, setItems] = useState(null); // null = PCI checklist
+  const [files, setFiles] = useState([]);
+  const [report, setReport] = useState(null);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  useEffect(() => { getHealth().then(setHealth); }, []);
 
-  const jumpToStatus = (status) => {
-    setStatusFilter(status);
-    setView('controls');
+  const attempt = async (label, fn) => {
+    setBusy(label); setError('');
+    try { await fn(); } catch (e) { setError(e.message); } finally { setBusy(''); }
   };
+  const show = (r) => { setReport(r); setStep(2); window.scrollTo(0, 0); };
+  const restart = () => { setStep(0); setItems(null); setFiles([]); setReport(null); setError(''); };
+  const ready = Boolean(health?.scanReady);
+  const locked = Boolean(health?.needsCode && !code);
+  const listOk = !items || (items.length > 0 && items.every((i) => i.text.trim()));
 
   return (
-    <div className="min-h-screen bg-[#0b0e14] p-4 font-sans text-[#e7e9ee] antialiased md:p-6 lg:p-8">
-      <div className="mx-auto flex max-w-5xl flex-col gap-6">
-        <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-[11px] font-medium uppercase tracking-widest text-[#5eead4]">PCI DSS v4.0.1</p>
-            <h1 className="text-xl font-semibold sm:text-2xl">Compliance Tracker</h1>
-            <p className="mt-0.5 text-sm text-[#5b6478]">{ALL_CONTROLS.length} controls across {REQUIREMENTS.length} requirements · demo data</p>
-          </div>
-          <nav className="flex gap-2">
-            <button
-              onClick={() => setView('dashboard')}
-              className={cx('rounded-md border px-3 py-1.5 text-xs font-medium', view === 'dashboard' ? 'border-[#5eead4] bg-[#0f2120] text-[#5eead4]' : 'border-[#232733] bg-[#161a24] text-[#c4c9d4]')}
-            >
-              Dashboard
-            </button>
-            <button
-              onClick={() => setView('controls')}
-              className={cx('rounded-md border px-3 py-1.5 text-xs font-medium', view === 'controls' ? 'border-[#5eead4] bg-[#0f2120] text-[#5eead4]' : 'border-[#232733] bg-[#161a24] text-[#c4c9d4]')}
-            >
-              All Controls
-            </button>
-          </nav>
+    <div className="min-h-screen bg-[#0b0e14] p-4 font-sans text-[#e7e9ee] antialiased md:p-8 print:bg-white print:p-0 print:text-black">
+      <main className="mx-auto flex max-w-4xl flex-col gap-6">
+        <header className="flex flex-col gap-3">
+          <h1 className="text-xl font-semibold sm:text-2xl">Compliance Handshake</h1>
+          <Steps step={step} />
         </header>
 
-        {view === 'dashboard' ? (
-          <Dashboard onJumpToStatus={jumpToStatus} />
-        ) : (
-          <ControlList statusFilter={statusFilter} setStatusFilter={setStatusFilter} />
+        {error && <p role="alert" className="rounded-lg border border-[#4a2226] bg-[#21100f] p-3 text-sm text-[#f87171]">{error}</p>}
+        {health !== undefined && !ready && step < 2 && (
+          <p className="rounded-lg border border-[#4a3f1c] bg-[#1a160e] p-3 text-sm text-[#f5c542]">
+            {health ? 'This server has no AI key yet, so scans are off. The sample result works.' : 'This is a preview without a scan server. The sample result works, and uploads are off.'}
+          </p>
         )}
-      </div>
+
+        {step === 0 && (
+          <>
+            <div>
+              <h2 className="text-lg font-semibold">What are you checking against?</h2>
+              <p className="mt-1 text-sm text-[#8b93a7]">Your documents are checked against the list you pick here.</p>
+            </div>
+            {health?.needsCode && (
+              <label className="text-sm">Access code
+                <input type="password" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} className={cx(field, 'mt-1')} />
+              </label>
+            )}
+            <div className="grid gap-4 md:grid-cols-2">
+              <section className={cx(card, 'flex flex-col gap-3')}>
+                <h3 className="font-semibold">PCI DSS readiness</h3>
+                <p className="text-sm text-[#c4c9d4]">{PCI_CHECKLIST.length} common control themes across the 12 requirements. It is a readiness check, not the full standard.</p>
+                <button className={cx(btnMain, 'mt-auto')} onClick={() => { setItems(null); setStep(1); setError(''); }}>Use this checklist</button>
+              </section>
+              <section className={cx(card, 'flex flex-col gap-3')}>
+                <h3 className="font-semibold">Your own requirements</h3>
+                <p className="text-sm text-[#c4c9d4]">A customer questionnaire, contract clauses or any list you were sent.</p>
+                <FilePicker label={busy === 'read' ? 'Reading the list...' : 'Upload the list'} disabled={!health || locked || Boolean(busy)}
+                  onFiles={([f]) => attempt('read', async () => { setItems((await readRequirements(f, code)).items); setStep(1); })} />
+                <button className={btn} onClick={() => { setItems([{ text: '' }]); setStep(1); setError(''); }}>Type them in</button>
+              </section>
+            </div>
+            <button className={cx(btn, 'self-start')} onClick={() => show(sampleScan())}>See a sample result</button>
+          </>
+        )}
+
+        {step === 1 && (
+          <>
+            {items && (
+              <section className={cx(card, 'flex flex-col gap-3')}>
+                <h2 className="text-lg font-semibold">Check the requirement list</h2>
+                <p className="text-sm text-[#8b93a7]">{items.length} {items.length === 1 ? 'item' : 'items'}. Fix or remove anything that is wrong before you scan.</p>
+                <ul className="flex flex-col gap-2">
+                  {items.map((it, i) => (
+                    <li key={i} className="flex gap-2">
+                      <textarea aria-label={`Requirement ${i + 1}`} rows={3} maxLength={600} value={it.text} className={field}
+                        onChange={(e) => setItems(items.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))} />
+                      <button aria-label={`Remove requirement ${i + 1}`} className={btn} onClick={() => setItems(items.filter((_, j) => j !== i))}>Remove</button>
+                    </li>
+                  ))}
+                </ul>
+                <button className={cx(btn, 'self-start')} onClick={() => setItems([...items, { text: '' }])}>Add a requirement</button>
+              </section>
+            )}
+            <section className={cx(card, 'flex flex-col gap-3')}>
+              <h2 className="text-lg font-semibold">Upload your documents</h2>
+              <p className="text-sm text-[#8b93a7]">Policies, procedures and past reports. The scan server does not save files. The text goes to the AI provider for the scan.</p>
+              <FilePicker multiple label="Choose files or drop them here" disabled={!ready || Boolean(busy)} onFiles={(f) => setFiles([...files, ...f].slice(0, 10))} />
+              {files.length > 0 && (
+                <ul className="divide-y divide-[#1e2330] text-sm">
+                  {files.map((f, i) => (
+                    <li key={i} className="flex items-center justify-between gap-3 py-2">
+                      <span className="truncate">{f.name}</span>
+                      <button aria-label={`Remove ${f.name}`} className={btn} onClick={() => setFiles(files.filter((_, j) => j !== i))}>Remove</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+            <div className="flex gap-3">
+              <button className={btn} disabled={Boolean(busy)} onClick={() => { setStep(0); setError(''); }}>Back</button>
+              <button className={btnMain} disabled={!ready || !files.length || !listOk || Boolean(busy)}
+                onClick={() => attempt('scan', async () => show(await runScan(files, items, code)))}>
+                {busy === 'scan' ? 'Scanning, this can take a few minutes...' : 'Scan documents'}
+              </button>
+            </div>
+          </>
+        )}
+
+        {step === 2 && report && <Results report={report} listName={items && !report.sample ? 'Your own requirements' : 'PCI DSS readiness'} onRestart={restart} />}
+      </main>
     </div>
   );
 }
