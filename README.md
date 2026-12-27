@@ -5,8 +5,11 @@ quote from the documents behind every pass. No evidence, no pass.
 
 1. **Choose** the PCI DSS readiness checklist (38 control themes) or upload your own requirement list.
 2. **Upload** policies, procedures and reports (PDF, DOCX, TXT, MD).
-3. **Results** come back as satisfied, partial or insufficient evidence, with the source and what to fix.
-4. **Save as PDF** from the results screen.
+3. **Dashboard** shows what is satisfied, partial or insufficient evidence, what to fix first, and coverage by requirement.
+4. **Save as PDF** from any results screen.
+
+The dashboard layout and colors come from Midnight. Its document migration, templates and
+policy writing are left out on purpose. Results live in the page only and clear on reload.
 
 The live demo on `main` is still the original tracker. This version is on the `compliance-scan` branch.
 

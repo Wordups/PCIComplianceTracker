@@ -1,155 +1,158 @@
 import { useEffect, useState } from 'react';
-import { getHealth, readRequirements, runScan, sampleScan } from './api';
-import { PCI_CHECKLIST } from '../shared/checklist.js';
-import Results from './components/Results';
-import { btn, btnMain, card, cx, field } from './components/ui';
+import { VERDICT } from '../shared/verify.js';
+import { getHealth, sampleScan } from './api';
+import NewScan from './components/NewScan';
+import { Chip, count, Coverage, Item, META } from './components/ui';
 
-const STEPS = ['Choose', 'Upload', 'Results'];
+const NAV = [['overview', 'Overview'], ['scan', 'New scan'], ['results', 'Gap analysis'], ['coverage', 'Coverage'], ['documents', 'Documents']];
+const ORDER = [VERDICT.INSUFFICIENT, VERDICT.PARTIAL, VERDICT.SATISFIED];
+const DISCLAIMER = 'This shows what the documents say. It does not prove that a control works, and it is not a certification or an audit opinion. A person should review every result.';
 
-function Steps({ step }) {
+function Notes({ report }) {
   return (
-    <ol className="flex gap-4 text-xs print:hidden">
-      {STEPS.map((s, i) => (
-        <li key={s} aria-current={i === step ? 'step' : undefined} className={i === step ? 'font-semibold text-[#5eead4]' : 'text-[#8b93a7]'}>
-          {i + 1}. {s}
-        </li>
-      ))}
-    </ol>
+    <>
+      {report.sample && <p className="note">Sample. Harborline Clinics is made up, and these verdicts were written by hand to show the format.</p>}
+      {report.warnings.length > 0 && (
+        <p role="alert" className="note bad">Some text looks like it is trying to steer the scan. Read these sections yourself: {report.warnings.map((w) => `${w.document}, ${w.location}`).join('; ')}.</p>
+      )}
+    </>
   );
 }
 
-function FilePicker({ label, multiple, onFiles, disabled }) {
-  const [over, setOver] = useState(false);
-  const take = (list) => { if (!disabled && list.length) onFiles(multiple ? [...list] : [list[0]]); };
+function Metrics({ results, onPick }) {
   return (
-    <label
-      onDragOver={(e) => { e.preventDefault(); setOver(true); }}
-      onDragLeave={() => setOver(false)}
-      onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer.files); }}
-      className={cx('block rounded-xl border border-dashed p-6 text-center text-sm focus-within:border-[#5eead4]',
-        disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:border-[#5eead4]', over ? 'border-[#5eead4]' : 'border-[#3a4152]')}
-    >
-      <span className="font-medium text-[#e7e9ee]">{label}</span>
-      <span className="mt-1 block text-xs text-[#8b93a7]">PDF, Word (.docx), TXT or MD. Up to 10 MB each.</span>
-      <input type="file" className="sr-only" multiple={multiple} disabled={disabled} accept=".pdf,.docx,.txt,.md"
-        onChange={(e) => { take(e.target.files); e.target.value = ''; }} />
-    </label>
+    <div className="metrics">
+      {ORDER.map((v) => (
+        <button key={v} className="metric" style={{ '--c': META[v].c }} onClick={() => onPick?.(v)}><b>{count(results, v)}</b><span>{META[v].label}</span></button>
+      ))}
+    </div>
+  );
+}
+
+function DocumentRows({ report }) {
+  return (
+    <ul className="rows">
+      {report.documents.map((d) => {
+        const n = report.results.filter((r) => r.citations.some((c) => c.document === d)).length;
+        return <li key={d} className="flex flex-wrap justify-between gap-x-4"><strong className="min-w-0 break-all">{d}</strong><span className="muted">Quoted in {n} {n === 1 ? 'item' : 'items'}</span></li>;
+      })}
+    </ul>
+  );
+}
+
+function PrintReport({ report }) {
+  return (
+    <div className="print-only">
+      <h1 className="text-2xl">High Five</h1>
+      <h2 className="text-lg">{report.listName}: {count(report.results, VERDICT.SATISFIED)} of {report.results.length} satisfied</h2>
+      <p className="muted mb-3">{report.documents.join(', ')}. {new Date(report.scannedAt).toLocaleString()}</p>
+      <Notes report={report} />
+      <div className="my-4"><Metrics results={report.results} /></div>
+      <ul className="rows">{report.results.map((r) => <Item key={r.id} r={r} />)}</ul>
+      <p className="muted mt-4">{DISCLAIMER}</p>
+    </div>
   );
 }
 
 export default function App() {
   const [health, setHealth] = useState(undefined);
-  const [code, setCode] = useState('');
-  const [step, setStep] = useState(0);
-  const [items, setItems] = useState(null); // null = PCI checklist
-  const [files, setFiles] = useState([]);
+  const [view, setView] = useState('overview');
   const [report, setReport] = useState(null);
-  const [busy, setBusy] = useState('');
-  const [error, setError] = useState('');
+  const [filter, setFilter] = useState('gaps');
   useEffect(() => { getHealth().then(setHealth); }, []);
 
-  const attempt = async (label, fn) => {
-    setBusy(label); setError('');
-    try { await fn(); } catch (e) { setError(e.message); } finally { setBusy(''); }
-  };
-  const show = (r) => { setReport(r); setStep(2); window.scrollTo(0, 0); };
-  const restart = () => { setStep(0); setItems(null); setFiles([]); setReport(null); setError(''); };
-  const ready = Boolean(health?.scanReady);
-  const locked = Boolean(health?.needsCode && !code);
-  const listOk = !items || (items.length > 0 && items.every((i) => i.text.trim()));
+  const go = (v) => { setView(v); window.scrollTo(0, 0); };
+  const open = (r) => { setReport(r); setFilter('gaps'); go('overview'); };
+  const pick = (v) => { setFilter(v); go('results'); };
+  const results = report?.results ?? [];
+  const gaps = ORDER.slice(0, 2).flatMap((v) => results.filter((r) => r.verdict === v));
+  const shown = filter === 'gaps' ? gaps : filter === 'all' ? results : results.filter((r) => r.verdict === filter);
+
+  const empty = (
+    <section className="panel flex flex-col items-start gap-3">
+      <h3>No scan yet</h3>
+      <p>Pick a checklist or upload a requirement list, add your documents, and the gaps show up here.</p>
+      <div className="flex flex-wrap gap-2">
+        <button className="btn-main" onClick={() => go('scan')}>Start a scan</button>
+        <button className="btn" onClick={() => open({ ...sampleScan(), listName: 'PCI DSS readiness' })}>Open the sample</button>
+      </div>
+    </section>
+  );
 
   return (
-    <div className="min-h-screen bg-[#0b0e14] p-4 font-sans text-[#e7e9ee] antialiased md:p-8 print:bg-white print:p-0 print:text-black">
-      <main className="mx-auto flex max-w-4xl flex-col gap-6">
-        <header className="flex flex-col gap-3">
-          <div>
-            <h1 className="text-xl font-semibold sm:text-2xl">High Five</h1>
-            <p className="text-sm text-[#8b93a7] print:text-gray-600">Do your documents meet the requirement?</p>
-          </div>
-          <Steps step={step} />
-        </header>
-
-        {error && <p role="alert" className="rounded-lg border border-[#4a2226] bg-[#21100f] p-3 text-sm text-[#f87171]">{error}</p>}
-        {health !== undefined && !ready && step < 2 && (
-          <p className="rounded-lg border border-[#4a3f1c] bg-[#1a160e] p-3 text-sm text-[#f5c542]">
-            {health ? 'This server has no AI key yet, so scans are off. The sample result works.' : 'This is a preview without a scan server. The sample result works, and uploads are off.'}
-          </p>
-        )}
-
-        {step === 0 && (
-          <>
-            <div>
-              <h2 className="text-lg font-semibold">What are you checking against?</h2>
-              <p className="mt-1 text-sm text-[#8b93a7]">Your documents are checked against the list you pick here.</p>
-            </div>
-            {health?.needsCode && (
-              <label className="text-sm">Access code
-                <input type="password" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} className={cx(field, 'mt-1')} />
-              </label>
-            )}
-            <div className="grid gap-4 md:grid-cols-2">
-              <section className={cx(card, 'flex flex-col gap-3')}>
-                <h3 className="font-semibold">PCI DSS readiness</h3>
-                <p className="text-sm text-[#c4c9d4]">{PCI_CHECKLIST.length} common control themes across the 12 requirements. It is a readiness check, not the full standard.</p>
-                <button className={cx(btnMain, 'mt-auto')} onClick={() => { setItems(null); setStep(1); setError(''); }}>Use this checklist</button>
-              </section>
-              <section className={cx(card, 'flex flex-col gap-3')}>
-                <h3 className="font-semibold">Your own requirements</h3>
-                <p className="text-sm text-[#c4c9d4]">A customer questionnaire, contract clauses or any list you were sent.</p>
-                <FilePicker label={busy === 'read' ? 'Reading the list...' : 'Upload the list'} disabled={!health || locked || Boolean(busy)}
-                  onFiles={([f]) => attempt('read', async () => { setItems((await readRequirements(f, code)).items); setStep(1); })} />
-                <button className={btn} onClick={() => { setItems([{ text: '' }]); setStep(1); setError(''); }}>Type them in</button>
-              </section>
-            </div>
-            <button className={cx(btn, 'self-start')} onClick={() => show(sampleScan())}>See a sample result</button>
-          </>
-        )}
-
-        {step === 1 && (
-          <>
-            {items && (
-              <section className={cx(card, 'flex flex-col gap-3')}>
-                <h2 className="text-lg font-semibold">Check the requirement list</h2>
-                <p className="text-sm text-[#8b93a7]">{items.length} {items.length === 1 ? 'item' : 'items'}. Fix or remove anything that is wrong before you scan.</p>
-                <ul className="flex flex-col gap-2">
-                  {items.map((it, i) => (
-                    <li key={i} className="flex gap-2">
-                      <textarea aria-label={`Requirement ${i + 1}`} rows={3} maxLength={600} value={it.text} className={field}
-                        onChange={(e) => setItems(items.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))} />
-                      <button aria-label={`Remove requirement ${i + 1}`} className={btn} onClick={() => setItems(items.filter((_, j) => j !== i))}>Remove</button>
-                    </li>
-                  ))}
-                </ul>
-                <button className={cx(btn, 'self-start')} onClick={() => setItems([...items, { text: '' }])}>Add a requirement</button>
-              </section>
-            )}
-            <section className={cx(card, 'flex flex-col gap-3')}>
-              <h2 className="text-lg font-semibold">Upload your documents</h2>
-              <p className="text-sm text-[#8b93a7]">Policies, procedures and past reports. The scan server does not save files. The text goes to the AI provider for the scan.</p>
-              <FilePicker multiple label="Choose files or drop them here" disabled={!ready || Boolean(busy)} onFiles={(f) => setFiles([...files, ...f].slice(0, 10))} />
-              {files.length > 0 && (
-                <ul className="divide-y divide-[#1e2330] text-sm">
-                  {files.map((f, i) => (
-                    <li key={i} className="flex items-center justify-between gap-3 py-2">
-                      <span className="truncate">{f.name}</span>
-                      <button aria-label={`Remove ${f.name}`} className={btn} onClick={() => setFiles(files.filter((_, j) => j !== i))}>Remove</button>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-            <div className="flex gap-3">
-              <button className={btn} disabled={Boolean(busy)} onClick={() => { setStep(0); setError(''); }}>Back</button>
-              <button className={btnMain} disabled={!ready || !files.length || !listOk || Boolean(busy)}
-                onClick={() => attempt('scan', async () => show(await runScan(files, items, code)))}>
-                {busy === 'scan' ? 'Scanning, this can take a few minutes...' : 'Scan documents'}
+    <>
+      <div className="shell">
+        <header className="side">
+          <h1>High Five</h1>
+          <p>Do your documents meet the requirement?</p>
+          <nav aria-label="Main">
+            {NAV.map(([id, label]) => (
+              <button key={id} className="nav" aria-current={view === id ? 'page' : undefined} onClick={() => go(id)}>
+                {label}{id === 'results' && gaps.length > 0 && <span className="chip" style={{ '--c': 'var(--red)', '--cb': 'var(--red-bg)' }}>{gaps.length}</span>}
               </button>
-            </div>
-          </>
-        )}
+            ))}
+          </nav>
+        </header>
+        <main className="content">
+          {/* Kept mounted so files and edits survive a look at another screen. */}
+          <div className="flex flex-col gap-[18px]" hidden={view !== 'scan'} style={view !== 'scan' ? { display: 'none' } : undefined}><NewScan health={health} onDone={open} /></div>
 
-        {step === 2 && report && <Results report={report} listName={items && !report.sample ? 'Your own requirements' : 'PCI DSS readiness'} onRestart={restart} />}
-      </main>
-    </div>
+          {view !== 'scan' && (
+            <div className="top">
+              <div>
+                <h2>{NAV.find(([id]) => id === view)[1]}</h2>
+                {report && <p className="muted">{report.listName}. Scanned {new Date(report.scannedAt).toLocaleString()}</p>}
+              </div>
+              {report && (
+                <div className="flex flex-wrap gap-2">
+                  {!import.meta.env.VITE_PREVIEW && <button className="btn" onClick={() => window.print()}>Save as PDF</button>}
+                  <button className="btn-main" onClick={() => go('scan')}>New scan</button>
+                </div>
+              )}
+            </div>
+          )}
+          {view !== 'scan' && (report ? <Notes report={report} /> : empty)}
+
+          {view === 'overview' && report && (
+            <>
+              <Metrics results={results} onPick={pick} />
+              <div className="split">
+                <section className="panel">
+                  <div className="top"><h3>Fix first</h3>{gaps.length > 0 && <button className="link" onClick={() => pick('gaps')}>View all {gaps.length}</button>}</div>
+                  {gaps.length === 0 && <p>No gaps found in this scan.</p>}
+                  <ul className="rows">
+                    {gaps.slice(0, 5).map((r) => (
+                      <li key={r.id}>
+                        <div className="flex flex-wrap items-center justify-between gap-2"><strong className="min-w-0">{r.id} {r.title}</strong><Chip verdict={r.verdict} /></div>
+                        <p className="muted">{r.followUp || r.reason}</p>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+                <section className="panel flex flex-col gap-4"><h3>Satisfied by requirement</h3><Coverage results={results} /></section>
+              </div>
+              <section className="panel"><h3>Documents scanned</h3><DocumentRows report={report} /></section>
+            </>
+          )}
+
+          {view === 'results' && report && (
+            <>
+              <div className="flex flex-wrap gap-2">
+                {[['gaps', `All gaps (${gaps.length})`], ...ORDER.map((v) => [v, `${META[v].label} (${count(results, v)})`]), ['all', `Everything (${results.length})`]].map(([id, label]) => (
+                  <button key={id} className="btn" aria-pressed={filter === id} onClick={() => setFilter(id)}>{label}</button>
+                ))}
+              </div>
+              <section className="panel">
+                {shown.length ? <ul className="rows">{shown.map((r) => <Item key={r.id} r={r} />)}</ul> : <p>Nothing in this group.</p>}
+              </section>
+            </>
+          )}
+          {view === 'coverage' && report && <section className="panel"><Coverage results={results} /></section>}
+          {view === 'documents' && report && <section className="panel"><DocumentRows report={report} /></section>}
+          {view !== 'scan' && report && <p className="muted">{DISCLAIMER} Results clear when you close or reload this page.</p>}
+        </main>
+      </div>
+      {report && <PrintReport report={report} />}
+    </>
   );
 }
